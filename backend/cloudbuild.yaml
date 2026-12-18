@@ -1,0 +1,49 @@
+steps:
+  # 1. Build container image from backend/Dockerfile (no .env baked in)
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest'
+      - 'backend'
+
+  # 2. Push image to Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}'
+
+  # 3. Deploy to Cloud Run, mounting GEMINI_API_KEY from Secret Manager
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE}'
+      - '--image'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--no-invoker-iam-check'
+      - '--set-env-vars'
+      - 'FIREBASE_PROJECT_ID=${_FIREBASE_PROJECT_ID},REQUIRE_FIREBASE_AUTH=${_REQUIRE_FIREBASE_AUTH},ALLOWED_ORIGINS=${_ALLOWED_ORIGINS}'
+      - '--set-secrets'
+      - 'GEMINI_API_KEY=${_GEMINI_SECRET_NAME}:latest'
+
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest'
+
+substitutions:
+  _REGION: europe-west1
+  _REPO: contextos
+  _SERVICE: contextos-api
+  _FIREBASE_PROJECT_ID: protfolio-b8314
+  _REQUIRE_FIREBASE_AUTH: 'false'
+  _ALLOWED_ORIGINS: 'chrome-extension://*'
+  _GEMINI_SECRET_NAME: gemini-api-key

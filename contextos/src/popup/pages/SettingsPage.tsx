@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import ImportWizard from '../../components/ImportWizard'
 import Toast        from '../../components/Toast'
 import { getSettings, saveSettings } from '../../lib/storage'
+import { getApiBaseUrl } from '../../lib/gemini'
 import type { AppSettings, BrainBookmark, SearchSuggestSettings } from '../../types'
 import { upsertBookmark } from '../../lib/storage'
 import {
@@ -437,6 +438,11 @@ export default function SettingsPage() {
             Get free key ↗
           </a>
         </div>
+        {getApiBaseUrl() && !settings.geminiApiKey && (
+          <p className="text-xs text-live leading-snug">
+            ✓ Connected to Contextos Cloud AI backend (optional personal key override below).
+          </p>
+        )}
         <div className="relative">
           <input
             id="gemini-key-input"

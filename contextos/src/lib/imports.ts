@@ -1,4 +1,4 @@
-import { autoTag } from './gemini'
+import { autoTag, hasAiAccess } from './gemini'
 import { saveBookmark } from './bookmarks'
 import type { BrainBookmark } from '../types'
 
@@ -41,7 +41,7 @@ export async function importFromPocket(
     const url = item.resolved_url ?? item.given_url ?? ''
     const title = item.resolved_title ?? item.given_title ?? url
     const note = item.excerpt ?? ''
-    const tags = geminiKey ? await autoTag(url, title, note, geminiKey) : []
+    const tags = hasAiAccess(geminiKey) ? await autoTag(url, title, note, geminiKey) : []
     const bm: BrainBookmark = {
       id: item.item_id || makeId(),
       url, title, note, tags,
@@ -88,7 +88,7 @@ export async function importFromNotion(
     )
     const title = titleProp?.title?.map((t) => t.plain_text).join('') ?? url
     const note = ''
-    const tags = geminiKey ? await autoTag(url, title, note, geminiKey) : []
+    const tags = hasAiAccess(geminiKey) ? await autoTag(url, title, note, geminiKey) : []
     const bm: BrainBookmark = {
       id: page.id || makeId(),
       url, title, note, tags,
@@ -130,7 +130,7 @@ export async function importFromReadwise(
     const url = hl.book?.source_url ?? ''
     const title = hl.book?.title ?? url
     const note = hl.text ?? ''
-    const tags = geminiKey ? await autoTag(url, title, note, geminiKey) : []
+    const tags = hasAiAccess(geminiKey) ? await autoTag(url, title, note, geminiKey) : []
     const bm: BrainBookmark = {
       id: `rw_${hl.id}`,
       url, title, note, tags,

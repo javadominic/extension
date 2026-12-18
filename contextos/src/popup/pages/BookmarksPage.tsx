@@ -7,6 +7,7 @@ import SiteChainCard from '../../components/SiteChainCard'
 import AddToChainModal from '../../components/AddToChainModal'
 import CiteModal    from '../../components/CiteModal'
 import { getCachedBookmarks, getSettings, upsertBookmark } from '../../lib/storage'
+import { hasAiAccess } from '../../lib/gemini'
 import { syncChromeBookmarks, updateNote, deleteBookmark } from '../../lib/bookmarks'
 import { groupBookmarksBySite, unlinkBookmark, type SiteGroup } from '../../lib/chains'
 import type { BrainBookmark, CitationMetadata } from '../../types'
@@ -162,7 +163,7 @@ export default function BookmarksPage() {
       const synced = await syncChromeBookmarks(settings.firebaseUid ?? '')
       setBookmarks(synced)
       const missingNotes = synced.filter(b => !b.note)
-      if (missingNotes.length > 0 && settings.geminiApiKey) {
+      if (missingNotes.length > 0 && hasAiAccess(settings.geminiApiKey)) {
         chrome.runtime.sendMessage({ type: 'START_AI_SYNC', payload: { bookmarks: missingNotes } })
       }
       setToast({ msg: `Synced ${synced.length} bookmarks`, type: 'success' })

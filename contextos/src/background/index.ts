@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, getDocs, collection, addDoc, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore'
 import { getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth'
-import { suggestNoteAndTags } from '../lib/gemini'
+import { suggestNoteAndTags, hasAiAccess } from '../lib/gemini'
 import { findRelatedBookmarks } from '../lib/search'
 import { getActiveTabPageData } from '../lib/pageText'
 import {
@@ -184,7 +184,9 @@ async function ensureAuth() {
   if (data.google_id_token || data.google_access_token) {
     try {
       const credential = GoogleAuthProvider.credential(data.google_id_token || null, data.google_access_token || null)
-      await signInWithCredential(auth, credential)
+      const credResult = await signInWithCredential(auth, credential)
+      const idToken = await credResult.user.getIdToken().catch(() => null)
+      if (idToken) await saveFirebaseToken(idToken)
       return true
     } catch (e) {
       console.error('ensureAuth failed to re-hydrate:', e)
@@ -220,9 +222,9 @@ chrome.bookmarks.onCreated.addListener(async (id, node) => {
 
   await upsertBookmark(bm)
 
-  if (settings.geminiApiKey) {
+  if (hasAiAccess(settings.geminiApiKey)) {
     try {
-      const { note, tags } = await suggestNoteAndTags(bm.url, bm.title, settings.geminiApiKey, pageData.text)
+      const { note, tags } = await suggestNoteAndTags(bm.url, bm.title, settings.geminiApiKey ?? '', pageData.text)
       bm.note = note
       bm.tags = tags
     } catch {
@@ -283,9 +285,9 @@ async function processAiQueue() {
   isAiSyncing = true
 
   const settings = await getSettings()
-  const apiKey = settings.geminiApiKey
+  const apiKey = settings.geminiApiKey ?? ''
   
-  if (!apiKey) {
+  if (!hasAiAccess(apiKey)) {
     aiQueue = []
     isAiSyncing = false
     return
@@ -671,9 +673,9 @@ chrome.runtime.onMessage.addListener(
               if (pageData.quote) bm.quote = pageData.quote
 
               await upsertBookmark(bm)
-              if (settings.geminiApiKey) {
+              if (hasAiAccess(settings.geminiApiKey)) {
                 try {
-                  const { tags } = await suggestNoteAndTags(bm.url, bm.title, settings.geminiApiKey, pageData.text)
+                  const { tags } = await suggestNoteAndTags(bm.url, bm.title, settings.geminiApiKey ?? '', pageData.text)
                   bm.tags = tags
                 } catch { /* ignore */ }
                 await upsertBookmark(bm)
@@ -694,13 +696,13 @@ chrome.runtime.onMessage.addListener(
               url: string; title: string
             }
             const settings = await getSettings()
-            if (!settings.geminiApiKey) {
+            if (!hasAiAccess(settings.geminiApiKey)) {
               sendResponse({ success: false, error: 'NO_KEY' })
               break
             }
             const { text: pageText } = await getActiveTabPageData()
             try {
-              const { note, tags } = await suggestNoteAndTags(snUrl, snTitle, settings.geminiApiKey, pageText)
+              const { note, tags } = await suggestNoteAndTags(snUrl, snTitle, settings.geminiApiKey ?? '', pageText)
               if (!note) {
                 sendResponse({ success: false, error: 'EMPTY' })
                 break

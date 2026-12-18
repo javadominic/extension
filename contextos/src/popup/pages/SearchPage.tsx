@@ -5,7 +5,7 @@ import AddNoteModal from '../../components/AddNoteModal'
 import CiteModal    from '../../components/CiteModal'
 import Toast        from '../../components/Toast'
 import { getCachedBookmarks, getSettings, upsertBookmark } from '../../lib/storage'
-import { getQueryEmbedding } from '../../lib/gemini'
+import { getQueryEmbedding, hasAiAccess } from '../../lib/gemini'
 import { findRelatedBookmarks } from '../../lib/search'
 import { updateNote, deleteBookmark } from '../../lib/bookmarks'
 import { getChainLength } from '../../lib/chains'
@@ -46,8 +46,8 @@ export default function SearchPage() {
               queryEmbedding = res.data as number[]
             }
           } catch {}
-        } else if (settings.geminiApiKey) {
-          const emb = await getQueryEmbedding(q, settings.geminiApiKey)
+        } else if (hasAiAccess(settings.geminiApiKey)) {
+          const emb = await getQueryEmbedding(q, settings.geminiApiKey ?? '')
           if (emb) queryEmbedding = emb
         }
 

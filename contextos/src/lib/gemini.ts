@@ -1,4 +1,56 @@
 import type { BrainBookmark } from '../types'
+import { auth } from './firebase'
+import { getFirebaseToken } from './storage'
+
+export function getApiBaseUrl(): string {
+  return (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/$/, '')
+}
+
+export function hasAiAccess(geminiApiKey?: string): boolean {
+  return Boolean(geminiApiKey?.trim() || getApiBaseUrl())
+}
+
+async function getAuthHeader(): Promise<Record<string, string>> {
+  try {
+    await auth.authStateReady()
+    if (auth.currentUser) {
+      const token = await auth.currentUser.getIdToken()
+      if (token) return { Authorization: `Bearer ${token}` }
+    }
+  } catch {}
+  try {
+    const stored = await getFirebaseToken()
+    if (stored) return { Authorization: `Bearer ${stored}` }
+  } catch {}
+  return {}
+}
+
+async function callBackend<T>(path: string, body: unknown): Promise<T> {
+  const baseUrl = getApiBaseUrl()
+  if (!baseUrl) {
+    throw new Error('NO_BACKEND_OR_KEY')
+  }
+  const authHeader = await getAuthHeader()
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeader,
+    },
+    body: JSON.stringify(body),
+  })
+
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('Retry-After') ?? '60'
+    throw new Error(`RATE_LIMIT:${retryAfter}`)
+  }
+
+  const payload = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: string }
+  if (!response.ok || !payload.success) {
+    throw new Error(payload.error || `Backend API error: ${response.status}`)
+  }
+  return payload.data as T
+}
 
 async function getModelName(): Promise<string> {
   try {
@@ -88,6 +140,16 @@ export async function suggestNoteAndTags(
   apiKey: string,
   pageText?: string
 ): Promise<{ note: string; tags: string[] }> {
+  if (!apiKey?.trim() && getApiBaseUrl()) {
+    const model = await getModelName()
+    return callBackend<{ note: string; tags: string[] }>('/api/suggest-note-tags', {
+      url,
+      title,
+      pageText,
+      model,
+    })
+  }
+
   let prompt = `You are a helpful bookmark assistant. Given the page below, return a JSON object with two fields:
 1. "note": ONE short sentence (max 15 words) explaining why someone would save this page. ALWAYS produce a sentence.
 2. "tags": an array of 2-4 short lowercase tags (e.g. ["react","tutorial","frontend"]).
@@ -141,12 +203,11 @@ export async function suggestNote(
 export async function autoTag(
   url: string,
   title: string,
-  note: string,
+  _note: string,
   apiKey: string,
   pageText?: string
 ): Promise<string[]> {
   try {
-    // If we already have a note, use it in the prompt for better tags
     const { tags } = await suggestNoteAndTags(url, title, apiKey, pageText)
     return tags
   } catch (err) {
@@ -171,6 +232,15 @@ export async function semanticSearch(
       note: b.note,
       tags: b.tags,
     }))
+    if (!apiKey?.trim() && getApiBaseUrl()) {
+      const model = await getModelName()
+      const data = await callBackend<{ ids: string[] }>('/api/semantic-search', {
+        query,
+        bookmarks: slimBookmarks,
+        model,
+      })
+      return Array.isArray(data?.ids) ? data.ids : []
+    }
     const prompt = `Given this search query: '${query}', return the IDs of the most relevant bookmarks from this list (JSON): ${JSON.stringify(slimBookmarks)}\nReply with only a JSON array of matching IDs, ordered by relevance. Max 10 results.`
     const raw = await callGemini(prompt, apiKey, true)
     const match = raw.match(/\[.*?\]/s)
@@ -205,6 +275,10 @@ export async function getQueryEmbedding(
   apiKey: string,
 ): Promise<number[] | null> {
   try {
+    if (!apiKey?.trim() && getApiBaseUrl()) {
+      const data = await callBackend<{ embedding: number[] | null }>('/api/embed-query', { query })
+      return data?.embedding ?? null
+    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`
     const response = await fetch(url, {
       method: 'POST',
